@@ -1,4 +1,4 @@
--- DAVI_KDMH_MM2_PRIMEUM | Fixed ESP, Auto-Grab Gun & Big GUN Label
+DAVI_KDMH_MM2_PRIMEUM | Fixed ESP, Auto-Grab Gun, Big GUN Label & Auto Throw Knife
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
 local Window = Rayfield:CreateWindow({
@@ -21,10 +21,12 @@ local NoClip_Enabled = false
 local Fly_Enabled = false
 local AutoGrabGun_Enabled = false
 local Aimbot_Enabled = false
+local AutoThrowKnife_Enabled = false
 
 local SpeedValue = 16
 local FlySpeed = 50
 local isGrabbingGun = false
+local isThrowingKnife = false
 
 local function getHRP(player)
 	local char = player and player.Character
@@ -77,6 +79,113 @@ local function getSheriff()
 		end
 	end
 	return nil
+end
+
+local function getKnife()
+	local char = LocalPlayer.Character
+	local bp = LocalPlayer:FindFirstChild("Backpack")
+	return (char and char:FindFirstChild("Knife")) or (bp and bp:FindFirstChild("Knife"))
+end
+
+local function triggerKnifeThrow(targetPlayer)
+	if not targetPlayer or not targetPlayer.Character then return end
+	local char = LocalPlayer.Character
+	local hum = getHumanoid(LocalPlayer)
+	local myHRP = getHRP(LocalPlayer)
+	local tHRP = getHRP(targetPlayer)
+	local tHead = targetPlayer.Character:FindFirstChild("Head")
+	local knife = getKnife()
+
+	if not char or not hum or not myHRP or not tHRP or not knife then return end
+
+	pcall(function()
+		if knife.Parent == LocalPlayer.Backpack then
+			hum:EquipTool(knife)
+			task.wait(0.06)
+		end
+
+		local lookCF = CFrame.lookAt(myHRP.Position, Vector3.new(tHRP.Position.X, myHRP.Position.Y, tHRP.Position.Z))
+		myHRP.CFrame = lookCF
+
+		for _, desc in ipairs(knife:GetDescendants()) do
+			if desc:IsA("RemoteEvent") then
+				local n = string.lower(desc.Name)
+				if n:find("throw") or n:find("stab") or n:find("handle") or n:find("hit") then
+					pcall(function()
+						if n:find("handle") and tHead then
+							desc:FireServer(tHead)
+						else
+							desc:FireServer(tHRP.Position, lookCF.LookVector)
+						end
+					end)
+				end
+			elseif desc:IsA("RemoteFunction") then
+				local n = string.lower(desc.Name)
+				if n:find("throw") or n:find("shoot") then
+					pcall(function()
+						desc:InvokeServer(tHRP.Position, lookCF.LookVector)
+					end)
+				end
+			end
+		end
+
+		knife:Activate()
+	end)
+end
+
+local function throwKnifeToPlayer(targetPlayer)
+	if isThrowingKnife or not targetPlayer then return end
+	local myHRP = getHRP(LocalPlayer)
+	local myHum = getHumanoid(LocalPlayer)
+	local tHRP = getHRP(targetPlayer)
+	local tHum = getHumanoid(targetPlayer)
+	local knife = getKnife()
+
+	if not knife or not myHRP or not myHum or myHum.Health <= 0 then
+		Rayfield:Notify({Title = "Error", Content = "You do not have a Knife!", Duration = 2.5})
+		return
+	end
+	if not tHRP or not tHum or tHum.Health <= 0 then
+		Rayfield:Notify({Title = "Error", Content = "Target player is not alive!", Duration = 2.5})
+		return
+	end
+
+	isThrowingKnife = true
+	pcall(function()
+		local oldCFrame = myHRP.CFrame
+		myHRP.CFrame = tHRP.CFrame * CFrame.new(0, 0, 5.5)
+		task.wait(0.06)
+		triggerKnifeThrow(targetPlayer)
+		task.wait(0.14)
+		if myHRP and myHRP.Parent then
+			myHRP.CFrame = oldCFrame
+		end
+	end)
+	isThrowingKnife = false
+end
+
+local function getNearestAlivePlayer()
+	local myHRP = getHRP(LocalPlayer)
+	if not myHRP then return nil end
+
+	local bestPlayer = nil
+	local bestDist = math.huge
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then
+			local tHRP = getHRP(p)
+			local tHum = getHumanoid(p)
+			if tHRP and tHum and tHum.Health > 0 then
+				local d = (tHRP.Position - myHRP.Position).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPlayer = p
+				end
+			end
+		end
+	end
+
+	return bestPlayer
 end
 
 local function tpAndGrabGun()
@@ -352,22 +461,9 @@ CombatTab:CreateButton({
    Name = "Teleport To Sheriff & Throw Knife",
    Callback = function()
       local sheriff = getSheriff()
-      local sHRP = getHRP(sheriff)
-      local char = LocalPlayer.Character
-      local myHRP = getHRP(LocalPlayer)
-      if sHRP and char and myHRP then
-         myHRP.CFrame = sHRP.CFrame * CFrame.new(0, 0, 3)
-         local knife = char:FindFirstChild("Knife") or LocalPlayer.Backpack:FindFirstChild("Knife")
-         if knife then
-            if knife.Parent == LocalPlayer.Backpack then knife.Parent = char end
-            pcall(function()
-               knife.Events.KnifeStabbed:FireServer()
-               knife.Events.HandleTouched:FireServer(sheriff.Character.Head)
-            end)
-            Rayfield:Notify({Title = "Success", Content = "Teleported and threw knife at Sheriff!", Duration = 3})
-         else
-            Rayfield:Notify({Title = "Error", Content = "You do not have a Knife!", Duration = 3})
-         end
+      if sheriff then
+         throwKnifeToPlayer(sheriff)
+         Rayfield:Notify({Title = "Success", Content = "Attempted knife throw at Sheriff!", Duration = 3})
       else
          Rayfield:Notify({Title = "Error", Content = "Sheriff not found or not alive!", Duration = 3})
       end
@@ -396,7 +492,7 @@ CombatTab:CreateButton({
    Callback = function()
       local char = LocalPlayer.Character
       local myHRP = getHRP(LocalPlayer)
-      local knife = char and (char:FindFirstChild("Knife") or LocalPlayer.Backpack:FindFirstChild("Knife"))
+      local knife = getKnife()
       if not knife or not myHRP then
          Rayfield:Notify({Title = "Error", Content = "You are not the Murderer / No Knife found!", Duration = 3})
          return
@@ -414,6 +510,7 @@ CombatTab:CreateButton({
                   knife.Events.KnifeStabbed:FireServer()
                   knife.Events.HandleTouched:FireServer(p.Character.Head)
                end
+               knife:Activate()
             end)
             task.wait(0.1)
          end
@@ -484,12 +581,45 @@ FlingTab:CreateButton({
 })
 
 FlingTab:CreateButton({
+   Name = "Auto Throw Knife to Player",
+   Callback = function()
+      local target = Players:FindFirstChild(selectedPlayerName) or getNearestAlivePlayer()
+      if target then
+         throwKnifeToPlayer(target)
+         Rayfield:Notify({Title = "Auto Throw Knife", Content = "Threw knife toward " .. target.Name .. "!", Duration = 2.5})
+      else
+         Rayfield:Notify({Title = "Error", Content = "No valid target player found!", Duration = 2.5})
+      end
+   end,
+})
+
+FlingTab:CreateToggle({
+   Name = "Auto Throw Knife Loop (Selected / Nearest)",
+   CurrentValue = false,
+   Callback = function(Value)
+      AutoThrowKnife_Enabled = Value
+   end,
+})
+
+FlingTab:CreateButton({
    Name = "Refresh Player List",
    Callback = function()
       updatePlayerDropdown()
       FlingDropdown:Refresh(playerList)
    end,
 })
+
+task.spawn(function()
+	while DAVI_Gui.Parent do
+		if AutoThrowKnife_Enabled and not isThrowingKnife then
+			local target = Players:FindFirstChild(selectedPlayerName) or getNearestAlivePlayer()
+			if target and getKnife() then
+				throwKnifeToPlayer(target)
+			end
+		end
+		task.wait(0.65)
+	end
+end)
 
 local VisualsTab = Window:CreateTab("Visuals", 4483362458)
 
